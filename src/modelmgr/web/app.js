@@ -698,6 +698,9 @@ const SETTINGS = [
   ] },
   { title: "Subagents and privacy", fields: [
     { key: "route_subagents", label: "Explore subagents", kind: "bool", text: "Pick the model for Explore subagents that set none" },
+    { key: "worker_routing", label: "Worker subagents", kind: "select", options: () => ["observe", "apply", "off"],
+      names: { observe: "Observe (record only)", apply: "Apply (set the model)", off: "Off" },
+      help: "Roblox worker roles (coder, tester, reviewer, UI builder, Blender, scribe). Separate from the main mode. Quality floors always hold." },
     { key: "store_prompts", label: "Stored prompt text", kind: "select", options: () => ["excerpt", "hash"],
       names: { excerpt: "First 200 characters", hash: "Hash only" }, help: "What the local database keeps of each prompt." },
   ] },
