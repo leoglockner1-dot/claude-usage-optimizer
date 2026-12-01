@@ -592,3 +592,21 @@ def home(conn: sqlite3.Connection) -> dict[str, Any]:
         "mm": {"mode": config.load().get("mode"), "disabled": paths.disabled_flag().exists(),
                "savings": ov["savings"], "last_route": last_route(conn)},
     }
+
+
+def workers(conn: sqlite3.Connection, days: int | None = 30) -> list[dict[str, Any]]:
+    """Subagent spawns per role: how often each role ran, on which models, and how often the router applied its choice."""
+    rows = conn.execute(
+        """SELECT agent_type, COUNT(*) AS spawns, SUM(applied) AS applied,
+                  SUM(CASE WHEN requested_model IS NOT NULL THEN 1 ELSE 0 END) AS explicit,
+                  GROUP_CONCAT(DISTINCT chosen_model) AS chosen, MAX(ts) AS last_seen
+           FROM spawns WHERE agent_type IS NOT NULL AND ts >= ?
+           GROUP BY agent_type ORDER BY spawns DESC""",
+        (since(days),),
+    ).fetchall()
+    return [
+        {"role": r["agent_type"], "spawns": r["spawns"], "applied": r["applied"] or 0,
+         "explicit": r["explicit"] or 0, "chosen": sorted(set((r["chosen"] or "").split(","))) if r["chosen"] else [],
+         "last_seen": r["last_seen"]}
+        for r in rows
+    ]

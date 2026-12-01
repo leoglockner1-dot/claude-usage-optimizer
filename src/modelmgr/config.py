@@ -32,6 +32,18 @@ DEFAULTS: dict[str, Any] = {
     "store_prompts": "excerpt",  # excerpt | hash
     # category -> lowest "model:effort" the router may pick (only an explicit [model] override goes below)
     "floors": {"visual_design": "opus:medium"},
+    # subagents with a fixed role: observe (record only) | apply (set the spawn model) | off
+    "worker_routing": "observe",
+    # role -> {floor: lowest model, default: normal model, risky: model for risk words or a retry}
+    # floor is absolute: routing never goes below it. Explicit model on an Agent call always wins.
+    "workers": {
+        "roblox-coder": {"floor": "haiku", "default": "sonnet", "risky": "opus"},
+        "roblox-tester": {"floor": "haiku", "default": "sonnet"},
+        "roblox-reviewer": {"floor": "opus", "default": "opus", "risky": "opus"},
+        "roblox-ui-builder": {"floor": "opus", "default": "opus"},
+        "blender-artist": {"floor": "sonnet", "default": "sonnet"},
+        "vault-scribe": {"floor": "haiku", "default": "haiku"},
+    },
     "test_patterns": [
         r"\bpytest\b", r"\bnpm (run )?test\b", r"\bpnpm test\b", r"\byarn test\b", r"\bcargo test\b",
         r"\bgo test\b", r"\bjest\b", r"\bvitest\b", r"\bunittest\b", r"\bclaude plugin test\b",
@@ -98,6 +110,7 @@ EDITABLE: dict[str, tuple[str, Any]] = {
     "quota_guard.seven_day": ("int", (0, 100)),
     "learning": ("enum", LEARNING),
     "store_prompts": ("enum", STORE_PROMPTS),
+    "worker_routing": ("enum", ("observe", "apply", "off")),
 }
 
 
@@ -140,6 +153,17 @@ def validate(cfg: dict[str, Any]) -> None:
         m, _, e = str(cell).partition(":")
         if m not in aliases or (e and e not in registry.EFFORTS):
             raise ValueError(f"floors.{cat} must be \"model:effort\", got {cell!r}")
+    workers = cfg.get("workers", {})
+    if not isinstance(workers, dict):
+        raise ValueError("workers must map a subagent role to {floor, default, risky}")
+    for role, rule in workers.items():
+        if not isinstance(rule, dict) or "floor" not in rule or "default" not in rule:
+            raise ValueError(f"workers.{role} needs floor and default")
+        for field in ("floor", "default", "risky"):
+            if field in rule and rule[field] not in aliases:
+                raise ValueError(f"workers.{role}.{field} must be a model alias, got {rule[field]!r}")
+        if aliases[rule["floor"]].tier > aliases[rule["default"]].tier:
+            raise ValueError(f"workers.{role}: floor {rule['floor']} is above default {rule['default']}")
     ceiling = aliases[cfg["ceiling"]].tier
     for m in cfg["auto_models"]:
         if aliases[m].tier > ceiling:

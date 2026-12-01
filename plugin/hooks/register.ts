@@ -8,6 +8,7 @@ import { aliasOf, decide, type CacheMark, type Config, type Decision, type Polic
 import { atom, read, update } from 'claude-code'
 import type { Summary, View } from '../types'
 import { drawPane, PANE_ID, statusLine } from './pane'
+import { decideWorker, type WorkersCfg, type WorkerMode } from './workers'
 
 type Task = {
   id: string
@@ -51,6 +52,15 @@ const DEFAULT_CFG: Config & Record<string, any> = {
   quota_guard: { five_hour: 80, seven_day: 90 },
   store_prompts: 'excerpt',
   floors: { visual_design: 'opus:medium' },
+  worker_routing: 'observe',
+  workers: {
+    'roblox-coder': { floor: 'haiku', default: 'sonnet', risky: 'opus' },
+    'roblox-tester': { floor: 'haiku', default: 'sonnet' },
+    'roblox-reviewer': { floor: 'opus', default: 'opus', risky: 'opus' },
+    'roblox-ui-builder': { floor: 'opus', default: 'opus' },
+    'blender-artist': { floor: 'sonnet', default: 'sonnet' },
+    'vault-scribe': { floor: 'haiku', default: 'haiku' },
+  },
   test_patterns: ['\\bpytest\\b', '\\bnpm (run )?test\\b', '\\bcargo test\\b', '\\bjest\\b', '\\bvitest\\b'],
   build_patterns: ['\\btsc\\b', '\\bnpm run build\\b', '\\bcargo build\\b', '\\bluau-analyze\\b', '\\bselene\\b'],
 }
@@ -469,9 +479,19 @@ export function register(on: any) {
       chosen = 'haiku'
       reason = 'read-only search agent → haiku'
     }
-    const apply = routing() && chosen !== null
+    let applyNow = routing() && chosen !== null
+    // Worker roles (Roblox lead-agent setup): an explicit model on the Agent call always wins, we only record it.
+    if (!e.model && cfg.workers && !/^explore$/i.test(type)) {
+      const wd = decideWorker(type, String(e.prompt ?? e.description ?? ''), cfg.workers as WorkersCfg, (cfg.worker_routing ?? 'observe') as WorkerMode)
+      if (wd) {
+        chosen = wd.chosen
+        reason = wd.reason
+        applyNow = wd.apply && routing()
+      }
+    }
+    const apply = applyNow && chosen !== null
     emit({ type: 'spawn', task_id: task?.id ?? null, agent_type: type || null, requested_model: e.model ?? null,
-           chosen_model: chosen, applied: apply, reason, keys: Object.keys(e) })
+           chosen_model: chosen, applied: apply, reason, tool_use_id: e.tool_use_id ?? null, keys: Object.keys(e) })
     return apply ? next({ ...e, model: chosen }) : next(e)
   })
 
